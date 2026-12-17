@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online jobs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#07101f;--panel:#0f1d36;--line:#24406e;--blue:#2f7bff;--text:#fff;--dim:#a9bbda;--green:#19a05a;--red:#c93640}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Sora,system-ui,sans-serif}
+header{border-bottom:4px solid var(--blue);background:var(--panel)}
+.wrap{max-width:900px;margin:auto;padding:18px}
+h1{margin:0 0 12px;font-size:clamp(32px,7vw,54px);font-weight:800;letter-spacing:-.03em}
+input,select,button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+button{cursor:pointer;background:var(--blue);border-color:var(--blue);font-weight:600}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.row input{flex:1;min-width:150px}
+#q{width:100%;font-size:18px;padding:14px;border:2px solid var(--blue)}
+.toggle{background:var(--red);border-color:var(--red)}
+.toggle[aria-pressed=true]{background:var(--green);border-color:var(--green)}
+#status,.meta{color:var(--dim);font-size:13px}
+article{border-bottom:1px solid var(--line);padding:16px 0}
+h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}
+a{color:#7fb0ff}
+p{margin:6px 0 0;overflow-wrap:anywhere}
+.tag{display:inline-block;background:var(--blue);color:#fff;border-radius:4px;padding:0 7px;margin-right:6px;font-size:12px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Online jobs</h1>
+  <input id="q" type="search" placeholder="Search jobs, e.g. react remote" aria-label="Search jobs">
+  <div class="row" id="sources" aria-label="Sources"></div>
+  <div class="row">
+    <select id="type" aria-label="Type"><option value="">Jobs and freelance</option><option value="job">Jobs only</option><option value="freelance">Freelance only</option></select>
+    <select id="age" aria-label="Posted"><option value="0">Any date</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+    <select id="sort" aria-label="Sort"><option value="new">Newest first</option><option value="rel">Best match</option></select>
+    <button class="toggle" id="remote" aria-pressed="false">Remote only</button>
+  </div>
+  <div class="row">
+    <input id="not" placeholder="Exclude words, e.g. senior" aria-label="Exclude words">
+  </div>
+  <div class="row">
+    <button id="reload">Refresh</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div id="status" role="status"></div>
+  <div id="list"></div>
+  <p><button id="more">Show more</button></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const strip = h => (new DOMParser().parseFromString(String(h || '').replace(/<(p|br|li)\b/gi, ' <$1'), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim();
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+// Timeout without AbortSignal, which some preview windows cannot pass to fetch
+const timed = (url, opts) => Promise.race([fetch(url, opts),
+  new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 20000))]);
+const get = async (url, opts = {}) => {
+  const r = await timed(url, opts);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+};
+const job = (source, title, url, text, date, extra = {}) => {
+  const t = strip(title), body = strip(text);
+  return { source, title: t, url, text: body, date: +new Date(date) || 0, loc: '', type: 'job',
+    remote: /\bremote\b/i.test(t + ' ' + body), ...extra };
+};
+
+// Feeds go through free converters because most block direct browser requests
+async function rss(name, url, extra) {
+  let items;
+  try {
+    const d = await get('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent(url));
+    if (d.status !== 'ok') throw new Error(d.message);
+    items = d.items.map(i => [i.title, i.link, i.description, i.pubDate.replace(' ', 'T') + 'Z']);
+  } catch {
+    const r = await timed('https://api.allorigins.win/raw?url=' + encodeURIComponent(url));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const x = new DOMParser().parseFromString(await r.text(), 'text/xml');
+    items = [...x.querySelectorAll('item,entry')].map(n => {
+      const v = s => n.querySelector(s)?.textContent || '';
+      return [v('title'), v('link') || n.querySelector('link')?.getAttribute('href'), v('description') || v('content'), v('pubDate') || v('updated')];
+    });
+    if (!items.length) throw new Error('empty feed');
+  }
+  return items.map(i => job(name, i[0], i[1], i[2], i[3], extra));
+}
+
+async function hn() {
+  const api = 'https://hn.algolia.com/api/v1/search_by_date?';
+  const threads = (await get(api + 'tags=story,author_whoishiring&hitsPerPage=12')).hits;
+  const out = [];
+  for (const [re, type] of [[/who is hiring/i, 'job'], [/freelancer/i, 'freelance']]) {
+    const th = threads.find(h => re.test(h.title));
+    if (!th) continue;
+    const d = await get(api + `tags=comment,story_${th.objectID}&hitsPerPage=1000`);
+    for (const c of d.hits) {
+      if (String(c.parent_id) !== th.objectID) continue;
+      const text = strip(c.comment_text);
+      if (type === 'freelance' && /^\W*seeking work/i.test(text)) continue;
+      out.push(job('Hacker News', text.slice(0, 110), 'https://news.ycombinator.com/item?id=' + c.objectID, text, c.created_at, { type }));
+    }
+  }
+  return out;
+}
+
+const sources = [
+  { name: 'Hacker News', load: hn, on: true },
+  { name: 'Remotive', on: true, load: async () => (await get('https://remotive.com/api/remote-jobs')).jobs.map(j =>
+    job('Remotive', `${j.title} at ${j.company_name}`, j.url, j.description, j.publication_date,
+      { loc: j.candidate_required_location, remote: true, type: /freelance|contract/.test(j.job_type) ? 'freelance' : 'job' })) },
+  { name: 'Arbeitnow', on: true, load: async () => (await get('https://www.arbeitnow.com/api/job-board-api')).data.map(j =>
+    job('Arbeitnow', `${j.title} at ${j.company_name}`, j.url, j.description, j.created_at * 1000, { loc: j.location, remote: j.remote })) },
+  { name: 'Jobicy', on: true, load: async () => (await get('https://jobicy.com/api/v2/remote-jobs?count=50')).jobs.map(j =>
+    job('Jobicy', `${j.jobTitle} at ${j.companyName}`, j.url, j.jobDescription, j.pubDate, { loc: j.jobGeo, remote: true })) },
+  { name: 'Remote OK', on: true, load: async () => (await get('https://remoteok.com/api')).filter(j => j.position).map(j =>
+    job('Remote OK', `${j.position} at ${j.company}`, j.url, j.description, j.date, { loc: j.location, remote: true })) },
+  { name: 'We Work Remotely', on: true, load: () => rss('We Work Remotely', 'https://weworkremotely.com/remote-jobs.rss', { remote: true }) },
+  { name: 'Freelancer', on: true, load: () => rss('Freelancer', 'https://www.freelancer.com/rss.xml', { type: 'freelance', remote: true }) }
+];
+
+let limit = 40;
+
+function drawSources() {
+  $('sources').replaceChildren(...sources.map(s => {
+    const b = document.createElement('button');
+    b.className = 'toggle';
+    b.setAttribute('aria-pressed', s.on);
+    b.textContent = s.name + (s.busy ? ' …' : s.error ? ' (failed)' : s.data ? ` (${s.data.length})` : '');
+    b.title = s.error || (s.on ? 'Enabled' : 'Disabled');
+    b.onclick = () => { s.on = !s.on; if (s.on && !s.data) load(s); drawSources(); render(); };
+    return b;
+  }));
+}
+
+async function load(s) {
+  if (s.busy) return;
+  s.busy = true; s.error = ''; drawSources();
+  try { s.data = await s.load(); }
+  catch (e) { s.error = e.message; s.data = null; }
+  s.busy = false; drawSources(); render();
+}
+
+const words = id => $(id).value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+
+function render() {
+  const q = words('q'), not = words('not');
+  const type = $('type').value, days = +$('age').value, remote = $('remote').getAttribute('aria-pressed') === 'true';
+  const score = j => q.reduce((n, w) => n + (j.title.toLowerCase().includes(w) ? 5 : 0) + j.text.toLowerCase().split(w).length - 1, 0);
+  const found = sources.filter(s => s.on && s.data).flatMap(s => s.data).filter(j => {
+    const all = (j.title + ' ' + j.text + ' ' + j.loc).toLowerCase();
+    return /^https?:/i.test(j.url) && q.every(w => all.includes(w)) && !not.some(w => all.includes(w)) &&
+      (!type || j.type === type) && (!remote || j.remote) && (!days || Date.now() - j.date < days * 864e5);
+  });
+  found.sort($('sort').value === 'rel' && q.length ? (a, b) => score(b) - score(a) : (a, b) => b.date - a.date);
+
+  const failed = sources.filter(s => s.on && s.error).map(s => `${s.name}: ${s.error}`);
+  const busy = sources.some(s => s.busy);
+  $('status').textContent = `${found.length} results` + (busy ? ', still loading' : '') + (failed.length ? '. Could not load ' + failed.join('; ') : '');
+  $('list').innerHTML = found.slice(0, limit).map(j => `<article>
+    <h2><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title || 'Untitled')}</a></h2>
+    <div class="meta"><span class="tag">${esc(j.source)}</span>${esc([j.type === 'job' ? 'Job' : 'Freelance', j.loc, j.date ? new Date(j.date).toLocaleDateString() : ''].filter(Boolean).join(', '))}</div>
+    <p>${esc(j.text.slice(0, 220))}${j.text.length > 220 ? '…' : ''}</p></article>`).join('')
+    || (busy ? '' : '<p>No matches. Try fewer words, a wider date range or more sources.</p>');
+  $('more').hidden = found.length <= limit;
+}
+
+const update = () => { limit = 40; render(); };
+['q', 'not'].forEach(id => $(id).oninput = update);
+['type', 'age', 'sort'].forEach(id => $(id).onchange = update);
+$('remote').onclick = e => { const b = e.currentTarget; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); update(); };
+$('more').onclick = () => { limit += 40; render(); };
+$('reload').onclick = () => sources.filter(s => s.on).forEach(load);
+
+drawSources(); render();
+sources.filter(s => s.on).forEach(load);
+</script>
+</body>
+</html>
