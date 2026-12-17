@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script id="aclib" type="text/javascript" src="//acscdn.com/script/aclib.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Online jobs</title>
 <meta name="google-site-verification" content="FR-vj6rXhwYDVodAfhjQAu-xLO0XwQkU5vnbGI9pxOY" />
@@ -27,9 +28,20 @@ h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}
 a{color:#7fb0ff}
 p{margin:6px 0 0;overflow-wrap:anywhere}
 .tag{display:inline-block;background:var(--blue);color:#fff;border-radius:4px;padding:0 7px;margin-right:6px;font-size:12px}
+#sky{display:none}
+@media(min-width:1240px){#sky{display:block;position:fixed;left:12px;top:16px;width:160px;height:600px;overflow:hidden}}
 </style>
 </head>
 <body>
+<aside id="sky" aria-label="Advertisement">
+<div>
+    <script type="text/javascript">
+        aclib.runBanner({
+            zoneId: '12569682',
+        });
+    </script>
+</div>
+</aside>
 <header><div class="wrap">
   <h1>Online jobs</h1>
   <div class="row"><input id="q" type="search" placeholder="Search jobs, e.g. react remote" aria-label="Search jobs"><button id="go">Search</button></div>
