@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Online jobs</title>
+<meta name="google-site-verification" content="FR-vj6rXhwYDVodAfhjQAu-xLO0XwQkU5vnbGI9pxOY" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#07101f;--panel:#0f1d36;--line:#24406e;--blue:#2f7bff;--text:#fff;--dim:#a9bbda;--green:#19a05a;--red:#c93640}
@@ -17,7 +18,7 @@ button{cursor:pointer;background:var(--blue);border-color:var(--blue);font-weigh
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .row input{flex:1;min-width:150px}
-#q{width:100%;font-size:18px;padding:14px;border:2px solid var(--blue)}
+#q{font-size:18px;padding:14px;border:2px solid var(--blue)}
 .toggle{background:var(--red);border-color:var(--red)}
 .toggle[aria-pressed=true]{background:var(--green);border-color:var(--green)}
 #status,.meta{color:var(--dim);font-size:13px}
@@ -31,7 +32,7 @@ p{margin:6px 0 0;overflow-wrap:anywhere}
 <body>
 <header><div class="wrap">
   <h1>Online jobs</h1>
-  <input id="q" type="search" placeholder="Search jobs, e.g. react remote" aria-label="Search jobs">
+  <div class="row"><input id="q" type="search" placeholder="Search jobs, e.g. react remote" aria-label="Search jobs"><button id="go">Search</button></div>
   <div class="row" id="sources" aria-label="Sources"></div>
   <div class="row">
     <select id="type" aria-label="Type"><option value="">Jobs and freelance</option><option value="job">Jobs only</option><option value="freelance">Freelance only</option></select>
@@ -122,7 +123,24 @@ const sources = [
   { name: 'Freelancer', on: true, load: () => rss('Freelancer', 'https://www.freelancer.com/rss.xml', { type: 'freelance', remote: true }) }
 ];
 
-let limit = 40;
+// Settings live in the address (#...) so they survive each page reload
+let state = {};
+try { state = JSON.parse(decodeURIComponent(location.hash.slice(1))) || {}; } catch {}
+let limit = state.limit || 40;
+history.scrollRestoration = 'manual';
+['q', 'not'].forEach(id => $(id).value = state['draft_' + id] ?? state[id] ?? '');
+['type', 'age', 'sort'].forEach(id => { if (state[id] !== undefined) $(id).value = state[id]; });
+$('remote').setAttribute('aria-pressed', !!state.remote);
+if (state.on) sources.forEach(s => s.on = state.on.includes(s.name));
+
+function reload(changes = {}) {
+  const next = { ...state, limit, y: scrollY, draft_q: $('q').value, draft_not: $('not').value,
+    type: $('type').value, age: $('age').value, sort: $('sort').value,
+    remote: $('remote').getAttribute('aria-pressed') === 'true',
+    on: sources.filter(s => s.on).map(s => s.name), ...changes };
+  location.hash = encodeURIComponent(JSON.stringify(next));
+  location.reload();
+}
 
 function drawSources() {
   $('sources').replaceChildren(...sources.map(s => {
@@ -131,7 +149,7 @@ function drawSources() {
     b.setAttribute('aria-pressed', s.on);
     b.textContent = s.name + (s.busy ? ' …' : s.error ? ' (failed)' : s.data ? ` (${s.data.length})` : '');
     b.title = s.error || (s.on ? 'Enabled' : 'Disabled');
-    b.onclick = () => { s.on = !s.on; if (s.on && !s.data) load(s); drawSources(); render(); };
+    b.onclick = () => { s.on = !s.on; reload({ limit: 40 }); };
     return b;
   }));
 }
@@ -139,12 +157,21 @@ function drawSources() {
 async function load(s) {
   if (s.busy) return;
   s.busy = true; s.error = ''; drawSources();
-  try { s.data = await s.load(); }
+  try {
+    const key = 'oj:' + s.name;
+    let saved;
+    try { saved = JSON.parse(sessionStorage.getItem(key)); } catch {}
+    if (saved && Date.now() - saved.time < 18e5) s.data = saved.data;
+    else {
+      s.data = (await s.load()).map(j => ({ ...j, text: j.text.slice(0, 2000) }));
+      try { sessionStorage.setItem(key, JSON.stringify({ time: Date.now(), data: s.data })); } catch {}
+    }
+  }
   catch (e) { s.error = e.message; s.data = null; }
   s.busy = false; drawSources(); render();
 }
 
-const words = id => $(id).value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+const words = id => String(state[id] || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
 
 function render() {
   const q = words('q'), not = words('not');
@@ -168,15 +195,22 @@ function render() {
   $('more').hidden = found.length <= limit;
 }
 
-const update = () => { limit = 40; render(); };
-['q', 'not'].forEach(id => $(id).oninput = update);
-['type', 'age', 'sort'].forEach(id => $(id).onchange = update);
-$('remote').onclick = e => { const b = e.currentTarget; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); update(); };
-$('more').onclick = () => { limit += 40; render(); };
-$('reload').onclick = () => sources.filter(s => s.on).forEach(load);
+$('go').onclick = () => reload({ q: $('q').value, not: $('not').value, limit: 40, y: 0 });
+['q', 'not'].forEach(id => $(id).onkeydown = e => { if (e.key === 'Enter') $('go').click(); });
+['type', 'age', 'sort'].forEach(id => $(id).onchange = () => reload({ limit: 40 }));
+$('remote').onclick = e => {
+  const b = e.currentTarget;
+  b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  reload({ limit: 40 });
+};
+$('more').onclick = () => reload({ limit: limit + 40 });
+$('reload').onclick = () => {
+  try { sources.forEach(s => sessionStorage.removeItem('oj:' + s.name)); } catch {}
+  reload();
+};
 
 drawSources(); render();
-sources.filter(s => s.on).forEach(load);
+Promise.all(sources.filter(s => s.on).map(load)).then(() => scrollTo(0, state.y || 0));
 </script>
 </body>
 </html>
