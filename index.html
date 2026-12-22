@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script id="aclib" type="text/javascript" src="//acscdn.com/script/aclib.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Online jobs</title>
 <meta name="google-site-verification" content="FR-vj6rXhwYDVodAfhjQAu-xLO0XwQkU5vnbGI9pxOY" />
@@ -28,23 +27,25 @@ h2{font-size:17px;margin:0 0 4px;overflow-wrap:anywhere}
 a{color:#7fb0ff}
 p{margin:6px 0 0;overflow-wrap:anywhere}
 .tag{display:inline-block;background:var(--blue);color:#fff;border-radius:4px;padding:0 7px;margin-right:6px;font-size:12px}
-#sky{display:none}
-@media(min-width:1240px){#sky{display:block;position:fixed;left:12px;top:16px;width:160px;height:600px;overflow:hidden}}
+.ad{width:728px;max-width:100%;height:90px;margin:0 auto 12px;overflow:hidden;background:#fff}
+.title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px}
+.title h1{white-space:nowrap}
+.ad.small{width:468px;height:60px;margin:0 0 12px}
 </style>
 </head>
 <body>
-<aside id="sky" aria-label="Advertisement">
-<div>
-    <script type="text/javascript">
-        aclib.runBanner({
-            zoneId: '12569682',
-        });
-    </script>
-</div>
-</aside>
 <header><div class="wrap">
-  <h1>Online jobs</h1>
-  <div class="row"><input id="q" type="search" placeholder="Search jobs, e.g. react remote" aria-label="Search jobs"><button id="go">Search</button></div>
+  <div class="ad" aria-label="Advertisement">
+<!-- BEGIN AADS AD UNIT 2466928 -->
+<div id="frame" style="width: 728px;margin: auto;z-index: 99998;height: auto">
+          <iframe data-aa='2466928' src='//ad.a-ads.com/2466928/?size=728x90'
+                            style='border:0; padding:0; width:728px; height:90px; overflow:hidden;display: block;margin: auto'></iframe>
+        </div>
+<!-- END AADS AD UNIT 2466928 -->
+  </div>
+  <div class="title"><h1>Online jobs</h1><div class="ad small" aria-label="Advertisement"></div></div>
+  <div class="ad" aria-label="Advertisement"></div>
+  <div class="row"><input id="q" type="search" placeholder="Search jobs, e.g. accountant remote" aria-label="Search jobs"><button id="go">Search</button></div>
   <div class="row" id="sources" aria-label="Sources"></div>
   <div class="row">
     <select id="type" aria-label="Type"><option value="">Jobs and freelance</option><option value="job">Jobs only</option><option value="freelance">Freelance only</option></select>
@@ -120,6 +121,9 @@ async function hn() {
   return out;
 }
 
+// Category: only titles that look like business or finance work are kept
+const CATEGORY = /\b(business|financ\w*|fintech|account(ant|ing|s payable|s receivable)s?|bookkeep\w*|payroll|tax|audit(or|ing)?|controller|treasur\w*|invest(ment|or)s?|bank(ing|er)?|insurance|underwrit\w*|actuar\w*|credit|billing|procurement|operations manager|consultant|cfo)\b/i;
+
 const sources = [
   { name: 'Hacker News', load: hn, on: true },
   { name: 'Remotive', on: true, load: async () => (await get('https://remotive.com/api/remote-jobs')).jobs.map(j =>
@@ -180,6 +184,7 @@ async function load(s) {
     }
   }
   catch (e) { s.error = e.message; s.data = null; }
+  if (s.data) s.data = s.data.filter(j => CATEGORY.test(j.title));
   s.busy = false; drawSources(); render();
 }
 
